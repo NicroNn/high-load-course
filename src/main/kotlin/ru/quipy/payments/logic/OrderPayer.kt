@@ -9,7 +9,6 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.stereotype.Service
 import ru.quipy.common.utils.CallerBlockingRejectedExecutionHandler
-import ru.quipy.common.utils.NamedThreadFactory
 import ru.quipy.core.EventSourcingService
 import ru.quipy.payments.api.PaymentAggregate
 import java.util.*
@@ -39,7 +38,7 @@ class OrderPayer(
         0L,
         TimeUnit.MILLISECONDS,
         LinkedBlockingQueue(8_000),
-        NamedThreadFactory("payment-submission-executor"),
+        Thread.ofVirtual().name("payment-submission-executor-", 0).factory(),
         CallerBlockingRejectedExecutionHandler()
     ).also { ExecutorServiceMetrics(it, "payments", Tags.empty()).bindTo(registry) }
 

@@ -1,0 +1,67 @@
+{
+  "uid": "high-load-case-9",
+  "title": "Кейс 9 — платежи при 1 000 запросов/с",
+  "schemaVersion": 39,
+  "refresh": "5s",
+  "time": { "from": "now-10m", "to": "now" },
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "Платёжные потоки и очередь",
+      "gridPos": { "h": 9, "w": 24, "x": 0, "y": 0 },
+      "fieldConfig": { "defaults": { "min": 0, "unit": "short" }, "overrides": [] },
+      "options": { "legend": { "calcs": ["max"], "displayMode": "table", "placement": "right" } },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "executor_active_threads{name=\"payments\"}",
+          "legendFormat": "Занятые потоки"
+        },
+        {
+          "refId": "B",
+          "expr": "executor_pool_max_threads{name=\"payments\"}",
+          "legendFormat": "Размер пула"
+        },
+        {
+          "refId": "C",
+          "expr": "executor_queued_tasks{name=\"payments\"}",
+          "legendFormat": "Платежи в очереди"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Приём и отправка платежей",
+      "gridPos": { "h": 9, "w": 24, "x": 0, "y": 9 },
+      "fieldConfig": {
+        "defaults": { "min": 0, "unit": "reqps" },
+        "overrides": [
+          {
+            "matcher": { "id": "byName", "options": "Отклонено магазином (HTTP 429)" },
+            "properties": [{ "id": "custom.axisPlacement", "value": "right" }]
+          }
+        ]
+      },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom" } },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(rate(http_server_requests_seconds_count{job=\"online-shop\",uri=\"/orders/{orderId}/payment\",status=\"200\"}[20s]))",
+          "legendFormat": "Принято магазином"
+        },
+        {
+          "refId": "B",
+          "expr": "sum(rate(external_sys_submit_total{job=\"bombardier\",accountName=\"acc-12\"}[20s]))",
+          "legendFormat": "Получено внешней системой"
+        },
+        {
+          "refId": "C",
+          "expr": "sum(rate(http_server_requests_seconds_count{job=\"online-shop\",uri=\"/orders/{orderId}/payment\",status=\"429\"}[20s]))",
+          "legendFormat": "Отклонено магазином (HTTP 429)"
+        }
+      ]
+    }
+  ]
+}

@@ -2,8 +2,11 @@ package ru.quipy.payments.logic
 
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.module.kotlin.registerKotlinModule
+import io.github.resilience4j.ratelimiter.RateLimiter
+import io.github.resilience4j.ratelimiter.RateLimiterConfig
 import io.micrometer.core.instrument.MeterRegistry
 import okhttp3.OkHttpClient
+import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.RequestBody
 import org.slf4j.LoggerFactory
@@ -49,14 +52,36 @@ class PaymentExternalSystemAdapterImpl(
     private val retries = registry.counter("payment.retries", "account", accountName)
     private val timeouts = registry.counter("payment.attempt.timeouts", "account", accountName)
 
-    private val rateLimiter = SlidingWindowRateLimiter(rateLimitPerSec.toLong(), Duration.ofSeconds(1))
+    private val pacedLimiter = if (accountName == "acc-12") {
+        RateLimiter.of(
+            accountName,
+            RateLimiterConfig.custom()
+                .limitRefreshPeriod(Duration.ofMillis(20))
+                // 21 starts per 20 ms at 1100 RPS leaves room for bursts at the provider.
+                .limitForPeriod(maxOf(1, rateLimitPerSec / 50 - 1))
+                .timeoutDuration(Duration.ofSeconds(25))
+                .build()
+        )
+    } else null
+    private val rateLimiter = if (pacedLimiter == null) {
+        SlidingWindowRateLimiter(rateLimitPerSec.toLong(), Duration.ofSeconds(1))
+    } else null
 
     private val parallelSemaphore = OngoingWindow(parallelRequests)
 
     private val paymentClient = client.newBuilder()
         .apply { attemptTimeoutMillis?.let { readTimeout(it.toLong(), TimeUnit.MILLISECONDS) } }
+        .apply {
+            if (accountName == "acc-12") {
+                protocols(listOf(Protocol.H2_PRIOR_KNOWLEDGE))
+                readTimeout(25, TimeUnit.SECONDS)
+            }
+        }
         .addNetworkInterceptor { chain ->
-            rateLimiter.tickBlocking()
+            rateLimiter?.tickBlocking()
+            if (pacedLimiter?.acquirePermission() == false) {
+                throw IOException("Timed out waiting to dispatch payment.")
+            }
             val request = chain.request()
             val attempt = checkNotNull(request.tag(Attempt::class.java))
             if (attemptTimeoutMillis != null && now() + retryBudgetMillis >= attempt.deadline) {
@@ -120,7 +145,8 @@ class PaymentExternalSystemAdapterImpl(
                     paymentESService.update(paymentId) {
                         it.logProcessing(body.result, now(), transactionId, reason = body.message)
                     }
-                    return !body.result && body.message == "Temporary error"
+                    return !body.result &&
+                        (body.message == "Temporary error" || (accountName == "acc-12" && response.code == 429))
                 }
             } catch (e: Exception) {
                 when (e) {
