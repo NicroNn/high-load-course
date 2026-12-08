@@ -32,6 +32,8 @@ docker compose -f docker-compose.yml up
 ```
 
 ### Run the application
+Use JDK 25 for the payment workers in case 9.
+
 To make the application run you can start the main class `OnlineShopApplication`. It is not being launched as a docker contained to simplify and speed up the devevopment process as it is easier for you to refactor the application and re-run it immediately in the IDE.
 
 
